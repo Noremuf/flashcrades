@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Révisions</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ACCUEIL -->
+<section id="ecran-accueil" class="ecran">
+  <header class="entete">
+    <h1 id="titre-appli">Révisions</h1>
+    <p id="sous-titre" class="discret"></p>
+  </header>
+
+  <div class="bilan">
+    <div class="bilan-case"><span id="nb-arevoir" class="gros">0</span><span>à revoir</span></div>
+    <div class="bilan-case"><span id="nb-nouvelles" class="gros">0</span><span>nouvelles</span></div>
+    <div class="bilan-case"><span id="nb-sues" class="gros">0</span><span>bien sues</span></div>
+  </div>
+
+  <button id="btn-commencer" class="btn btn-principal">▶ Commencer</button>
+  <p id="msg-accueil" class="message"></p>
+
+  <button id="btn-choisir" class="btn btn-secondaire">📚 Choisir mes cartes</button>
+  <p id="resume-selection" class="discret centre"></p>
+
+  <footer class="pied">
+    <button id="btn-aide" class="lien">Comment ça marche ?</button> ·
+    <button id="btn-confidentialite" class="lien">Confidentialité</button>
+  </footer>
+</section>
+
+<!-- CHOIX DES CARTES -->
+<section id="ecran-choix" class="ecran" hidden>
+  <header class="barre">
+    <button class="btn-retour" data-retour>‹ Retour</button>
+    <h2>Mes cartes</h2>
+  </header>
+  <p class="consigne">1. Coche les thèmes à réviser.<br>2. Tu peux choisir les numéros (exemple : de 1 à 20).</p>
+  <div id="liste-themes"></div>
+  <div class="bas-fixe">
+    <span id="total-choix" class="discret"></span>
+    <button id="btn-valider-choix" class="btn btn-principal">✔ Valider</button>
+  </div>
+</section>
+
+<!-- RÉVISION -->
+<section id="ecran-revision" class="ecran" hidden>
+  <header class="barre">
+    <button class="btn-retour" id="btn-quitter">‹ Arrêter</button>
+    <span id="progression" class="discret"></span>
+  </header>
+  <div class="jauge"><div id="jauge-remplie"></div></div>
+
+  <div id="carte" class="carte" role="button" tabindex="0" aria-label="Retourner la carte">
+    <div class="carte-interieur">
+      <div class="face recto">
+        <div id="carte-theme" class="carte-theme"></div>
+        <div id="carte-question" class="carte-texte"></div>
+        <div class="indice">👆 Touche la carte pour voir la réponse</div>
+      </div>
+      <div class="face verso">
+        <div class="carte-theme">Réponse</div>
+        <div id="carte-reponse" class="carte-texte"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="zone-boutons" class="zone-boutons cache">
+    <p class="consigne centre">Tu avais trouvé ?</p>
+    <div class="boutons-note">
+      <button class="btn-note rouge"  data-note="0">✗<br>Pas du tout</button>
+      <button class="btn-note orange" data-note="1">~<br>Pas trop</button>
+      <button class="btn-note vert"   data-note="2">✓<br>Facilement</button>
+    </div>
+  </div>
+</section>
+
+<!-- FIN DE SÉANCE -->
+<section id="ecran-fin" class="ecran" hidden>
+  <div class="fin">
+    <div class="fin-emoji">🎉</div>
+    <h2>Séance terminée !</h2>
+    <p id="fin-detail"></p>
+    <button class="btn btn-principal" data-retour>Retour à l'accueil</button>
+  </div>
+</section>
+
+<!-- AIDE / CONFIDENTIALITÉ -->
+<section id="ecran-texte" class="ecran" hidden>
+  <header class="barre">
+    <button class="btn-retour" data-retour>‹ Retour</button>
+    <h2 id="texte-titre"></h2>
+  </header>
+  <div id="texte-contenu" class="texte"></div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

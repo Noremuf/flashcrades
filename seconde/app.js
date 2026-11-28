@@ -1,0 +1,395 @@
+/* Révisions — flash cards avec boîtes de Leitner.
+   Les cartes viennent de cartes.json (généré par FlashCards).
+   La progression de l'élève reste dans ce téléphone (localStorage) : rien n'est envoyé nulle part. */
+"use strict";
+
+// Boîte → nombre de jours avant de revoir la carte
+const INTERVALLES = { 1: 1, 2: 3, 3: 7, 4: 14, 5: 30 };
+const BOITE_MAX = 5;
+const BOITE_SUE = 4;            // à partir de cette boîte, la carte compte comme « bien sue »
+const CARTES_PAR_SEANCE = 20;   // séances courtes (sans compter les cartes ratées qui reviennent)
+
+let DONNEES = null;   // contenu de cartes.json
+let CARTES = [];      // [{id, t, c, n, q, r}]
+let CLE = "";         // préfixe des clés localStorage (une appli par niveau)
+let prog = {};        // {id: {b: boîte, d: jour où la revoir}}
+let sel = {};         // {themes: {nom: {on, de, a, exclus: [chapitres]}}, nouvellesParJour}
+let jour = {};        // {j: n° du jour, nouv: nouvelles cartes vues aujourd'hui}
+let seance = null;    // {file: [ids], faites, total, echecs: Set, ok, moyen, ko}
+
+const $ = (id) => document.getElementById(id);
+
+// ─────────── Dates (jours locaux) ───────────
+function aujourdhui() {
+  const d = new Date();
+  return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000);
+}
+function dateLisible(j) {
+  const d = new Date(j * 86400000);
+  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+
+// ─────────── Stockage ───────────
+function lire(nom, defaut) {
+  try { const v = localStorage.getItem(CLE + nom); return v ? JSON.parse(v) : defaut; }
+  catch (e) { return defaut; }
+}
+function ecrire(nom, valeur) {
+  try { localStorage.setItem(CLE + nom, JSON.stringify(valeur)); } catch (e) { /* stockage plein ou bloqué */ }
+}
+function sauver() { ecrire("prog", prog); ecrire("sel", sel); ecrire("jour", jour); }
+
+// ─────────── Thèmes et sélection ───────────
+function themesDansLordre() {
+  const ordre = [];
+  const vus = new Map();
+  for (const c of CARTES) {
+    if (!vus.has(c.t)) { vus.set(c.t, { nom: c.t, cartes: [], chapitres: [] }); ordre.push(vus.get(c.t)); }
+    const th = vus.get(c.t);
+    th.cartes.push(c);
+    if (c.c && !th.chapitres.includes(c.c)) th.chapitres.push(c.c);
+  }
+  return ordre;
+}
+function reglage(theme) {
+  if (!sel.themes[theme]) sel.themes[theme] = { on: false, de: null, a: null, exclus: [] };
+  return sel.themes[theme];
+}
+function estChoisie(c) {
+  const r = sel.themes[c.t];
+  if (!r || !r.on) return false;
+  if (c.c && r.exclus.includes(c.c)) return false;
+  if (r.de != null || r.a != null) {
+    if (c.n == null) return false;
+    if (r.de != null && c.n < r.de) return false;
+    if (r.a != null && c.n > r.a) return false;
+  }
+  return true;
+}
+const cartesChoisies = () => CARTES.filter(estChoisie);
+const nomTheme = (t) => t || "Sans thème";
+
+// ─────────── Accueil ───────────
+function majJour() {
+  const j = aujourdhui();
+  if (jour.j !== j) jour = { j, nouv: 0 };
+}
+function compter() {
+  majJour();
+  const j = aujourdhui();
+  const choisies = cartesChoisies();
+  const arevoir = choisies.filter((c) => prog[c.id] && prog[c.id].d <= j).length;
+  const nouvellesDispo = choisies.filter((c) => !prog[c.id]).length;
+  const restantAujourdhui = Math.max(0, sel.nouvellesParJour - jour.nouv);
+  return {
+    choisies, arevoir,
+    nouvelles: Math.min(nouvellesDispo, restantAujourdhui),
+    nouvellesDispo,
+    sues: choisies.filter((c) => prog[c.id] && prog[c.id].b >= BOITE_SUE).length,
+  };
+}
+function afficherAccueil() {
+  montrer("ecran-accueil");
+  const n = compter();
+  $("nb-arevoir").textContent = n.arevoir;
+  $("nb-nouvelles").textContent = n.nouvelles;
+  $("nb-sues").textContent = n.sues;
+
+  const btn = $("btn-commencer");
+  const msg = $("msg-accueil");
+  if (!n.choisies.length) {
+    btn.disabled = true;
+    msg.textContent = "Commence par choisir tes cartes 👇";
+  } else if (n.arevoir + n.nouvelles === 0) {
+    btn.disabled = true;
+    const prochaines = n.choisies.filter((c) => prog[c.id]).map((c) => prog[c.id].d);
+    if (n.nouvellesDispo > 0) msg.textContent = "Bravo, c'est fini pour aujourd'hui ! Reviens demain.";
+    else if (prochaines.length) msg.textContent = "Bravo ! Prochaines cartes à revoir : " + dateLisible(Math.min(...prochaines)) + ".";
+    else msg.textContent = "";
+  } else {
+    btn.disabled = false;
+    msg.textContent = "";
+  }
+
+  const themesOn = Object.entries(sel.themes).filter(([, r]) => r.on).length;
+  $("resume-selection").textContent = n.choisies.length
+    ? n.choisies.length + " carte(s) choisie(s) dans " + themesOn + " thème(s)"
+    : "";
+}
+
+// ─────────── Choix des cartes ───────────
+function afficherChoix() {
+  montrer("ecran-choix");
+  const liste = $("liste-themes");
+  liste.textContent = "";
+
+  // Nombre de nouvelles cartes par jour
+  const blocNb = document.createElement("div");
+  blocNb.className = "theme";
+  blocNb.innerHTML = '<div class="intervalle"><span>Nouvelles cartes par jour :</span> <select id="nb-par-jour"></select></div>';
+  liste.appendChild(blocNb);
+  const choixNb = blocNb.querySelector("select");
+  for (const v of [5, 10, 15, 20, 30]) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = v;
+    if (v === sel.nouvellesParJour) o.selected = true;
+    choixNb.appendChild(o);
+  }
+  choixNb.className = "btn-retour";
+  choixNb.onchange = () => { sel.nouvellesParJour = Number(choixNb.value); };
+
+  for (const th of themesDansLordre()) {
+    const r = reglage(th.nom);
+    const nums = th.cartes.map((c) => c.n).filter((x) => x != null);
+    const bloc = document.createElement("div");
+    bloc.className = "theme";
+
+    const tete = document.createElement("div");
+    tete.className = "theme-tete";
+    const lab = document.createElement("label");
+    const coche = document.createElement("input");
+    coche.type = "checkbox";
+    coche.checked = r.on;
+    lab.append(coche, document.createTextNode(nomTheme(th.nom)));
+    const nb = document.createElement("span");
+    nb.className = "theme-nb";
+    nb.textContent = th.cartes.length + " cartes";
+    tete.append(lab, nb);
+    bloc.appendChild(tete);
+
+    const details = document.createElement("div");
+    details.className = "theme-details";
+    details.hidden = !r.on;
+
+    if (nums.length) {
+      const min = Math.min(...nums), max = Math.max(...nums);
+      const inter = document.createElement("div");
+      inter.className = "intervalle";
+      const de = champNumero(r.de, min, max), a = champNumero(r.a, min, max);
+      inter.append("N° de", de, "à", a);
+      const aide = document.createElement("span");
+      aide.className = "discret";
+      aide.textContent = "(vide = toutes, de " + min + " à " + max + ")";
+      inter.appendChild(aide);
+      de.oninput = () => { r.de = lireNumero(de); majTotal(); };
+      a.oninput = () => { r.a = lireNumero(a); majTotal(); };
+      details.appendChild(inter);
+    }
+
+    if (th.chapitres.length > 1) {
+      for (const chap of th.chapitres) {
+        const ligne = document.createElement("div");
+        ligne.className = "chapitre";
+        const l = document.createElement("label");
+        const cc = document.createElement("input");
+        cc.type = "checkbox";
+        cc.checked = !r.exclus.includes(chap);
+        cc.onchange = () => {
+          r.exclus = r.exclus.filter((x) => x !== chap);
+          if (!cc.checked) r.exclus.push(chap);
+          majTotal();
+        };
+        l.append(cc, document.createTextNode(chap));
+        ligne.appendChild(l);
+        details.appendChild(ligne);
+      }
+    }
+    if (details.childNodes.length) bloc.appendChild(details);
+
+    coche.onchange = () => { r.on = coche.checked; details.hidden = !r.on; majTotal(); };
+    liste.appendChild(bloc);
+  }
+  majTotal();
+}
+function champNumero(valeur, min, max) {
+  const i = document.createElement("input");
+  i.type = "number"; i.inputMode = "numeric"; i.min = min; i.max = max;
+  i.placeholder = "–";
+  if (valeur != null) i.value = valeur;
+  return i;
+}
+function lireNumero(champ) {
+  const v = parseInt(champ.value, 10);
+  return Number.isFinite(v) ? v : null;
+}
+function majTotal() {
+  const n = cartesChoisies().length;
+  $("total-choix").textContent = n + " carte(s) choisie(s)";
+}
+
+// ─────────── Séance ───────────
+function melanger(t) {
+  for (let i = t.length - 1; i > 0; i--) {
+    const k = Math.floor(Math.random() * (i + 1));
+    [t[i], t[k]] = [t[k], t[i]];
+  }
+  return t;
+}
+function commencer() {
+  const n = compter();
+  const j = aujourdhui();
+  // Cartes à revoir : les plus en retard et les moins sues d'abord, puis mélangées par petits paquets
+  const arevoir = n.choisies.filter((c) => prog[c.id] && prog[c.id].d <= j)
+    .sort((x, y) => (prog[x.id].d - prog[y.id].d) || (prog[x.id].b - prog[y.id].b))
+    .slice(0, CARTES_PAR_SEANCE);
+  melanger(arevoir);
+  // Nouvelles cartes : dans l'ordre des thèmes et des numéros
+  const place = Math.max(0, CARTES_PAR_SEANCE - arevoir.length);
+  const nouvelles = n.choisies.filter((c) => !prog[c.id]).slice(0, Math.min(n.nouvelles, place));
+  // On glisse une nouvelle carte toutes les 2 cartes à revoir
+  const file = [];
+  let iN = 0;
+  arevoir.forEach((c, i) => { file.push(c.id); if (i % 2 === 1 && iN < nouvelles.length) file.push(nouvelles[iN++].id); });
+  while (iN < nouvelles.length) file.push(nouvelles[iN++].id);
+  if (!file.length) return;
+
+  seance = { file, faites: 0, total: file.length, echecs: new Set(), ok: 0, moyen: 0, ko: 0 };
+  montrer("ecran-revision");
+  afficherCarte();
+}
+function carteParId(id) { return CARTES.find((c) => c.id === id); }
+
+function afficherCarte() {
+  const c = carteParId(seance.file[0]);
+  const carte = $("carte");
+  carte.classList.remove("retournee");
+  $("zone-boutons").classList.add("cache");
+  carte.classList.remove("anim");
+  $("carte-theme").textContent = nomTheme(c.t) + (c.n != null ? " · n° " + c.n : "");
+  $("carte-question").textContent = c.q;
+  $("carte-reponse").textContent = c.r;
+  $("carte-question").classList.toggle("long", c.q.length > 140);
+  $("carte-reponse").classList.toggle("long", c.r.length > 180);
+  for (const f of carte.querySelectorAll(".face")) f.scrollTop = 0;
+  const reste = seance.file.length;
+  $("progression").textContent = "Encore " + reste + " carte" + (reste > 1 ? "s" : "");
+  $("jauge-remplie").style.width = Math.round(100 * seance.faites / (seance.faites + reste)) + "%";
+}
+function retourner() {
+  if (!seance) return;
+  const carte = $("carte");
+  if (carte.classList.contains("retournee") || carte.classList.contains("anim")) return;
+  carte.classList.add("anim");
+  setTimeout(() => {           // à mi-course, la carte est « de profil » : on change de face
+    carte.classList.add("retournee");
+    $("zone-boutons").classList.remove("cache");
+  }, 180);
+  setTimeout(() => carte.classList.remove("anim"), 380);
+}
+function noter(note) {
+  if (!seance || !$("carte").classList.contains("retournee")) return;
+  const id = seance.file.shift();
+  const j = aujourdhui();
+  const p = prog[id];
+  if (!p && !seance.echecs.has(id)) jour.nouv += 1;   // nouvelle carte vue pour la 1re fois
+  const boite = p ? p.b : 1;
+
+  if (note === 0) {                       // Pas du tout : boîte 1, et elle revient dans cette séance
+    seance.ko += 1;
+    seance.echecs.add(id);
+    prog[id] = { b: 1, d: j };
+    seance.file.splice(Math.min(3, seance.file.length), 0, id);
+  } else {
+    seance.faites += 1;
+    let b;
+    if (seance.echecs.has(id)) b = 1;                       // ratée tout à l'heure : on la revoit demain
+    else if (note === 2) b = p ? Math.min(BOITE_MAX, boite + 1) : 2;   // Facilement : boîte suivante
+    else b = Math.max(1, boite - 1);                        // Pas trop : boîte précédente
+    if (note === 2) seance.ok += 1; else seance.moyen += 1;
+    prog[id] = { b, d: j + INTERVALLES[b] };
+  }
+  sauver();
+  if (seance.file.length) afficherCarte();
+  else finir();
+}
+function finir() {
+  const s = seance;
+  seance = null;
+  montrer("ecran-fin");
+  $("fin-detail").textContent = s.faites + " carte(s) révisée(s). " +
+    (s.ko ? "Les cartes ratées reviendront demain." : "Aucune carte ratée, bravo !");
+}
+
+// ─────────── Textes ───────────
+function afficherTexte(titre, html) {
+  montrer("ecran-texte");
+  $("texte-titre").textContent = titre;
+  $("texte-contenu").innerHTML = html;
+}
+const AIDE = `
+<p><b>1.</b> Lis la question. Cherche la réponse dans ta tête.</p>
+<p><b>2.</b> Touche la carte pour voir la réponse.</p>
+<p><b>3.</b> Sois honnête : tu avais trouvé ?</p>
+<ul>
+<li><b>Facilement</b> : la carte reviendra dans longtemps (3 jours, puis 7, 14, 30…).</li>
+<li><b>Pas trop</b> : elle reviendra plus tôt.</li>
+<li><b>Pas du tout</b> : elle revient tout de suite, et encore demain.</li>
+</ul>
+<p>Fais une séance <b>chaque jour</b>, même courte. C'est ça qui fait retenir.</p>
+<p>Sur iPhone : ouvre toujours l'appli avec son icône sur l'écran d'accueil, sinon tu ne retrouveras pas ta progression.</p>`;
+const CONFIDENTIALITE = `
+<p>Cette appli ne collecte <b>aucune donnée personnelle</b> : pas de compte, pas de nom, pas de publicité, pas de statistiques, pas de cookies.</p>
+<p>Ta progression est enregistrée <b>uniquement dans ce téléphone</b>. Personne d'autre ne la voit, pas même ton professeur.</p>
+<p>Si tu effaces les données du navigateur, désinstalles l'appli ou changes de téléphone, ta progression est perdue.</p>
+<p>L'appli est hébergée par GitHub (GitHub Pages). Comme tout hébergeur de site, GitHub reçoit l'adresse IP des appareils qui téléchargent l'appli.</p>`;
+
+// ─────────── Navigation ───────────
+function montrer(id) {
+  for (const e of document.querySelectorAll(".ecran")) e.hidden = e.id !== id;
+  window.scrollTo(0, 0);
+  if (id !== "ecran-accueil" && history.state !== "sous-ecran") history.pushState("sous-ecran", "");
+}
+function retourAccueil() {
+  if (!$("ecran-choix").hidden) sauver();
+  seance = null;
+  afficherAccueil();
+}
+window.addEventListener("popstate", retourAccueil);
+
+function brancher() {
+  $("btn-commencer").onclick = commencer;
+  $("btn-choisir").onclick = afficherChoix;
+  $("btn-valider-choix").onclick = () => { sauver(); history.back(); };
+  $("btn-quitter").onclick = () => history.back();
+  for (const b of document.querySelectorAll("[data-retour]")) b.onclick = () => history.back();
+  $("btn-aide").onclick = () => afficherTexte("Comment ça marche ?", AIDE);
+  $("btn-confidentialite").onclick = () => afficherTexte("Confidentialité", CONFIDENTIALITE);
+  $("carte").onclick = retourner;
+  for (const b of document.querySelectorAll(".btn-note")) b.onclick = () => noter(Number(b.dataset.note));
+  document.addEventListener("keydown", (e) => {
+    if (!seance) return;
+    if (e.key === " " || e.key === "Enter") { e.preventDefault(); retourner(); }
+    else if (e.key === "1") noter(0);
+    else if (e.key === "2") noter(1);
+    else if (e.key === "3") noter(2);
+  });
+}
+
+// ─────────── Démarrage ───────────
+async function demarrer() {
+  brancher();
+  try {
+    const rep = await fetch("cartes.json", { cache: "no-cache" });
+    DONNEES = await rep.json();
+  } catch (e) {
+    $("msg-accueil").textContent = "Impossible de charger les cartes. Vérifie ta connexion internet.";
+    $("btn-commencer").disabled = true;
+    return;
+  }
+  CARTES = DONNEES.cartes || [];
+  CLE = "rev_" + (DONNEES.cle || DONNEES.niveau || "") + "_";
+  document.title = DONNEES.titre || "Révisions";
+  $("titre-appli").textContent = DONNEES.titre || "Révisions";
+  $("sous-titre").textContent = CARTES.length + " cartes · mises à jour le " + (DONNEES.maj || "?");
+
+  prog = lire("prog", {});
+  sel = lire("sel", {});
+  if (!sel.themes) sel.themes = {};
+  if (!sel.nouvellesParJour) sel.nouvellesParJour = 10;
+  jour = lire("jour", {});
+  afficherAccueil();
+
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+demarrer();
