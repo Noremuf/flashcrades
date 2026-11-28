@@ -320,6 +320,10 @@ function noter(note) {
 function finir() {
   const s = seance;
   seance = null;
+  // Compteur anonyme « séance terminée », par niveau (rien sur l'élève)
+  if (window.goatcounter && window.goatcounter.count) {
+    window.goatcounter.count({ path: "seance-terminee-" + DONNEES.cle, title: "Séance terminée " + DONNEES.niveau, event: true });
+  }
   montrer("ecran-fin");
   $("fin-detail").textContent = s.faites + " carte(s) révisée(s). " +
     (s.ko ? "Les cartes ratées reviendront demain." : "Aucune carte ratée, bravo !");
@@ -453,7 +457,8 @@ function fermerGuide() {
   history.back();
 }
 const CONFIDENTIALITE = `
-<p>Cette appli ne collecte <b>aucune donnée personnelle</b> : pas de compte, pas de nom, pas de publicité, pas de statistiques, pas de cookies.</p>
+<p>Cette appli ne collecte <b>aucune donnée personnelle</b> : pas de compte, pas de nom, pas de publicité, pas de cookies.</p>
+<p>Un <b>compteur de visites anonyme</b> (GoatCounter) compte seulement combien de fois l'appli est ouverte et combien de séances sont terminées, par niveau. Il n'enregistre ni ton nom, ni ton adresse IP, ni ce que tu réponds.</p>
 <p>Ta progression est enregistrée <b>uniquement dans ce téléphone</b>. Personne d'autre ne la voit, pas même ton professeur.</p>
 <p>Si tu effaces les données du navigateur, désinstalles l'appli ou changes de téléphone, ta progression est perdue.</p>
 <p>Si ton professeur propose un sondage, il s'ouvre sur un autre site. C'est toi qui choisis d'y répondre.</p>
