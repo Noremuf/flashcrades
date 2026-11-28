@@ -132,6 +132,38 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
 .btn-note.orange { background: var(--orange); }
 .btn-note.vert { background: var(--vert); }
 
+.bandeau-installer {
+  background: var(--accent-clair); color: var(--accent); border: 2px dashed var(--accent);
+  border-radius: var(--rayon); padding: 14px; font-size: 17px; font-weight: 600; width: 100%;
+}
+
+/* Guide pas à pas */
+.guide { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; text-align: center; }
+.guide-emoji { font-size: 72px; line-height: 1; }
+.guide h2 { margin: 0; font-size: 26px; color: var(--accent); }
+.guide-texte { font-size: 19px; display: flex; flex-direction: column; gap: 12px; }
+.guide-texte p { margin: 0; }
+.guide-texte .etapes { text-align: left; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.guide-texte .etapes li {
+  background: var(--surface); border: 1px solid var(--bord); border-radius: 14px; padding: 12px 14px;
+  display: flex; gap: 12px; align-items: center;
+}
+.guide-texte .num {
+  flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+}
+.guide-texte .attention { font-size: 16px; background: #fff4dc; color: #6b4a00; border-radius: 14px; padding: 10px 12px; }
+.guide-texte .exemple-note { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.guide-texte .exemple-note div { display: flex; gap: 10px; align-items: center; font-size: 17px; }
+.guide-texte .pastille {
+  flex: none; width: 108px; border-radius: 12px; padding: 8px 4px; color: #fff; font-weight: 600; font-size: 15px; text-align: center;
+}
+.pastille.rouge { background: var(--rouge); } .pastille.orange { background: var(--orange); } .pastille.vert { background: var(--vert); }
+.icone-partage { width: 22px; height: 22px; vertical-align: -4px; color: #2f7cf6; }
+.guide-points { display: flex; justify-content: center; gap: 8px; }
+.guide-points span { width: 10px; height: 10px; border-radius: 50%; background: var(--bord); }
+.guide-points span.actif { background: var(--accent); }
+
 .fin { margin: auto 0; text-align: center; display: flex; flex-direction: column; gap: 16px; }
 .fin-emoji { font-size: 64px; }
 .fin h2 { margin: 0; }

@@ -30,9 +30,12 @@
 
   <button id="btn-commencer" class="btn btn-principal">▶ Commencer</button>
   <p id="msg-accueil" class="message"></p>
+  <button id="btn-encore" class="btn btn-secondaire" hidden></button>
 
   <button id="btn-choisir" class="btn btn-secondaire">📚 Choisir mes cartes</button>
   <p id="resume-selection" class="discret centre"></p>
+
+  <button id="btn-installer" class="bandeau-installer" hidden>📲 Mettre l'appli sur mon écran d'accueil</button>
 
   <footer class="pied">
     <button id="btn-aide" class="lien">Comment ça marche ?</button> ·
@@ -94,6 +97,21 @@
     <p id="fin-detail"></p>
     <button class="btn btn-principal" data-retour>Retour à l'accueil</button>
   </div>
+</section>
+
+<!-- GUIDE PAS À PAS (au premier lancement, et via « Comment ça marche ? ») -->
+<section id="ecran-guide" class="ecran" hidden>
+  <header class="barre">
+    <button class="btn-retour" id="guide-passer">Passer</button>
+    <span id="guide-etape" class="discret"></span>
+  </header>
+  <div class="guide">
+    <div id="guide-emoji" class="guide-emoji"></div>
+    <h2 id="guide-titre"></h2>
+    <div id="guide-texte" class="guide-texte"></div>
+  </div>
+  <div id="guide-points" class="guide-points"></div>
+  <button id="guide-suivant" class="btn btn-principal">Suivant ›</button>
 </section>
 
 <!-- AIDE / CONFIDENTIALITÉ -->

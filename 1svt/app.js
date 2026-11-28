@@ -8,6 +8,7 @@ const INTERVALLES = { 1: 1, 2: 3, 3: 7, 4: 14, 5: 30 };
 const BOITE_MAX = 5;
 const BOITE_SUE = 4;            // à partir de cette boîte, la carte compte comme « bien sue »
 const CARTES_PAR_SEANCE = 20;   // séances courtes (sans compter les cartes ratées qui reviennent)
+const PAQUET_EN_PLUS = 10;      // nouvelles cartes ajoutées par « Apprendre … cartes de plus »
 
 let DONNEES = null;   // contenu de cartes.json
 let CARTES = [];      // [{id, t, c, n, q, r}]
@@ -80,7 +81,7 @@ function compter() {
   const choisies = cartesChoisies();
   const arevoir = choisies.filter((c) => prog[c.id] && prog[c.id].d <= j).length;
   const nouvellesDispo = choisies.filter((c) => !prog[c.id]).length;
-  const restantAujourdhui = Math.max(0, sel.nouvellesParJour - jour.nouv);
+  const restantAujourdhui = Math.max(0, sel.nouvellesParJour + (jour.bonus || 0) - jour.nouv);
   return {
     choisies, arevoir,
     nouvelles: Math.min(nouvellesDispo, restantAujourdhui),
@@ -95,17 +96,30 @@ function afficherAccueil() {
   $("nb-nouvelles").textContent = n.nouvelles;
   $("nb-sues").textContent = n.sues;
 
+  $("btn-installer").hidden = estInstallee();
   const btn = $("btn-commencer");
   const msg = $("msg-accueil");
+  const encore = $("btn-encore");
+  encore.hidden = true;
   if (!n.choisies.length) {
     btn.disabled = true;
     msg.textContent = "Commence par choisir tes cartes 👇";
   } else if (n.arevoir + n.nouvelles === 0) {
     btn.disabled = true;
     const prochaines = n.choisies.filter((c) => prog[c.id]).map((c) => prog[c.id].d);
-    if (n.nouvellesDispo > 0) msg.textContent = "Bravo, c'est fini pour aujourd'hui ! Reviens demain.";
-    else if (prochaines.length) msg.textContent = "Bravo ! Prochaines cartes à revoir : " + dateLisible(Math.min(...prochaines)) + ".";
-    else msg.textContent = "";
+    msg.textContent = "Bravo, c'est fini pour aujourd'hui !" +
+      (prochaines.length ? " Prochaines cartes à revoir : " + dateLisible(Math.min(...prochaines)) + "." : "");
+    // Celui qui veut en faire plus n'est jamais bloqué
+    if (n.nouvellesDispo > 0) {
+      const plus = Math.min(PAQUET_EN_PLUS, n.nouvellesDispo);
+      encore.textContent = "➕ Apprendre " + plus + " cartes de plus";
+      encore.onclick = () => { jour.bonus = (jour.bonus || 0) + plus; sauver(); commencer(); };
+      encore.hidden = false;
+    } else if (prochaines.length) {
+      encore.textContent = "🔁 Réviser en avance";
+      encore.onclick = () => commencer(true);
+      encore.hidden = false;
+    }
   } else {
     btn.disabled = false;
     msg.textContent = "";
@@ -225,11 +239,12 @@ function melanger(t) {
   }
   return t;
 }
-function commencer() {
+function commencer(enAvance) {
   const n = compter();
   const j = aujourdhui();
-  // Cartes à revoir : les plus en retard et les moins sues d'abord, puis mélangées par petits paquets
-  const arevoir = n.choisies.filter((c) => prog[c.id] && prog[c.id].d <= j)
+  // Cartes à revoir : les plus en retard et les moins sues d'abord, puis mélangées par petits paquets.
+  // « Réviser en avance » : les cartes déjà vues dont la date de révision est la plus proche.
+  const arevoir = n.choisies.filter((c) => prog[c.id] && (enAvance === true || prog[c.id].d <= j))
     .sort((x, y) => (prog[x.id].d - prog[y.id].d) || (prog[x.id].b - prog[y.id].b))
     .slice(0, CARTES_PAR_SEANCE);
   melanger(arevoir);
@@ -316,17 +331,107 @@ function afficherTexte(titre, html) {
   $("texte-titre").textContent = titre;
   $("texte-contenu").innerHTML = html;
 }
-const AIDE = `
-<p><b>1.</b> Lis la question. Cherche la réponse dans ta tête.</p>
-<p><b>2.</b> Touche la carte pour voir la réponse.</p>
-<p><b>3.</b> Sois honnête : tu avais trouvé ?</p>
-<ul>
-<li><b>Facilement</b> : la carte reviendra dans longtemps (3 jours, puis 7, 14, 30…).</li>
-<li><b>Pas trop</b> : elle reviendra plus tôt.</li>
-<li><b>Pas du tout</b> : elle revient tout de suite, et encore demain.</li>
-</ul>
-<p>Fais une séance <b>chaque jour</b>, même courte. C'est ça qui fait retenir.</p>
-<p>Sur iPhone : ouvre toujours l'appli avec son icône sur l'écran d'accueil, sinon tu ne retrouveras pas ta progression.</p>`;
+// ─────────── Installation sur l'écran d'accueil ───────────
+let invitationAndroid = null;   // fournie par Chrome sur Android : permet un vrai bouton « Installer »
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); invitationAndroid = e; });
+window.addEventListener("appinstalled", () => { invitationAndroid = null; $("btn-installer").hidden = true; });
+
+const estInstallee = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const ua = navigator.userAgent;
+const estIphone = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const estAndroid = /Android/.test(ua);
+const ICONE_PARTAGE = '<svg class="icone-partage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+  'stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
+const liste = (etapes) => '<ol class="etapes">' +
+  etapes.map((t, i) => `<li><span class="num">${i + 1}</span><span>${t}</span></li>`).join("") + "</ol>";
+
+function etapeInstallation() {
+  let texte;
+  if (estIphone) {
+    const autreNavigateur = /CriOS|FxiOS|EdgiOS/.test(ua);
+    texte = (autreNavigateur ? '<p class="attention">Ouvre d\'abord cette page avec <b>Safari</b>.</p>' : "") +
+      liste([
+        "Touche le bouton <b>Partager</b> " + ICONE_PARTAGE + " (en bas de l'écran). Tu ne le vois pas ? Touche d'abord <b>•••</b>.",
+        "Descends et touche <b>Sur l'écran d'accueil</b>.",
+        "Touche <b>Ajouter</b> (en haut à droite).",
+      ]) +
+      '<p class="attention">Ensuite, ouvre toujours l\'appli avec <b>son icône</b>. Sinon, tu perds ta progression.</p>';
+  } else if (estAndroid) {
+    texte = invitationAndroid
+      ? "<p>Touche le bouton vert <b>📲 Installer</b> ci-dessous.</p>"
+      : liste([
+          "Touche le menu <b>⋮</b> (en haut à droite).",
+          "Touche <b>Installer l'application</b> ou <b>Ajouter à l'écran d'accueil</b>.",
+          "Touche <b>Installer</b> (ou <b>Ajouter</b>).",
+        ]);
+    texte += "<p>L'icône apparaît avec tes autres applis.</p>";
+  } else {
+    texte = "<p>Ouvre cette adresse <b>sur ton téléphone</b> :</p><p><b>" + location.href.split("?")[0].split("#")[0] + "</b></p>";
+  }
+  return { emoji: "📲", titre: "Mets l'appli sur ton téléphone", texte, installation: true };
+}
+
+const ETAPES_UTILISATION = [
+  { emoji: "📚", titre: "Choisis tes cartes",
+    texte: "<p>Touche <b>Choisir mes cartes</b>.</p><p>Coche les thèmes demandés par ton professeur.</p>" },
+  { emoji: "🤔", titre: "Lis la question",
+    texte: "<p>Cherche la réponse <b>dans ta tête</b>.</p><p>Tu peux aussi la dire à voix haute.</p>" },
+  { emoji: "👆", titre: "Retourne la carte",
+    texte: "<p>Touche la carte.</p><p>La réponse apparaît.</p>" },
+  { emoji: "✅", titre: "Tu avais trouvé ?",
+    texte: "<p>Sois honnête :</p><div class=\"exemple-note\">" +
+      "<div><span class=\"pastille rouge\">✗ Pas du tout</span>la carte revient tout de suite.</div>" +
+      "<div><span class=\"pastille orange\">~ Pas trop</span>elle revient bientôt.</div>" +
+      "<div><span class=\"pastille vert\">✓ Facilement</span>elle revient dans longtemps.</div></div>" },
+  { emoji: "📅", titre: "Un peu chaque jour",
+    texte: "<p>Fais une séance <b>chaque jour</b>. 5 minutes suffisent.</p>" +
+      "<p>Tu veux en faire plus ? Touche <b>➕ Apprendre des cartes de plus</b>.</p>" },
+];
+
+let guide = null;   // {etapes, i}
+function ouvrirGuide() {
+  const etapes = (estInstallee() ? [] : [etapeInstallation()]).concat(ETAPES_UTILISATION);
+  guide = { etapes, i: 0 };
+  montrer("ecran-guide");
+  afficherEtape();
+}
+function ouvrirInstallation() {
+  guide = { etapes: [etapeInstallation()], i: 0 };
+  montrer("ecran-guide");
+  afficherEtape();
+}
+function afficherEtape() {
+  const e = guide.etapes[guide.i];
+  const derniere = guide.i === guide.etapes.length - 1;
+  $("guide-emoji").textContent = e.emoji;
+  $("guide-titre").textContent = e.titre;
+  $("guide-texte").innerHTML = e.texte;
+  $("guide-etape").textContent = guide.etapes.length > 1 ? "Étape " + (guide.i + 1) + " sur " + guide.etapes.length : "";
+  $("guide-points").innerHTML = guide.etapes.length > 1
+    ? guide.etapes.map((_, k) => `<span class="${k === guide.i ? "actif" : ""}"></span>`).join("") : "";
+  const btn = $("guide-suivant");
+  if (e.installation && invitationAndroid) {
+    btn.textContent = "📲 Installer";
+  } else {
+    btn.textContent = derniere ? "C'est parti !" : "Suivant ›";
+  }
+  $("guide-passer").textContent = derniere ? "‹ Retour" : "Passer";
+}
+async function guideSuivant() {
+  const e = guide.etapes[guide.i];
+  if (e.installation && invitationAndroid) {
+    invitationAndroid.prompt();
+    await invitationAndroid.userChoice.catch(() => {});
+    invitationAndroid = null;
+  }
+  if (guide.i < guide.etapes.length - 1) { guide.i += 1; afficherEtape(); window.scrollTo(0, 0); }
+  else fermerGuide();
+}
+function fermerGuide() {
+  guide = null;
+  ecrire("guideVu", true);
+  history.back();
+}
 const CONFIDENTIALITE = `
 <p>Cette appli ne collecte <b>aucune donnée personnelle</b> : pas de compte, pas de nom, pas de publicité, pas de statistiques, pas de cookies.</p>
 <p>Ta progression est enregistrée <b>uniquement dans ce téléphone</b>. Personne d'autre ne la voit, pas même ton professeur.</p>
@@ -352,7 +457,10 @@ function brancher() {
   $("btn-valider-choix").onclick = () => { sauver(); history.back(); };
   $("btn-quitter").onclick = () => history.back();
   for (const b of document.querySelectorAll("[data-retour]")) b.onclick = () => history.back();
-  $("btn-aide").onclick = () => afficherTexte("Comment ça marche ?", AIDE);
+  $("btn-aide").onclick = ouvrirGuide;
+  $("btn-installer").onclick = ouvrirInstallation;
+  $("guide-suivant").onclick = guideSuivant;
+  $("guide-passer").onclick = fermerGuide;
   $("btn-confidentialite").onclick = () => afficherTexte("Confidentialité", CONFIDENTIALITE);
   $("carte").onclick = retourner;
   for (const b of document.querySelectorAll(".btn-note")) b.onclick = () => noter(Number(b.dataset.note));
@@ -388,6 +496,7 @@ async function demarrer() {
   if (!sel.nouvellesParJour) sel.nouvellesParJour = 10;
   jour = lire("jour", {});
   afficherAccueil();
+  if (!lire("guideVu", false)) ouvrirGuide();   // premier lancement : le guide pas à pas
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
