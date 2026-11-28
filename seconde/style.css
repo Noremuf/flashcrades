@@ -137,6 +137,14 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
   border-radius: var(--rayon); padding: 14px; font-size: 17px; font-weight: 600; width: 100%;
 }
 
+.bandeau-sondage {
+  background: #fff4dc; color: #4a3500; border: 2px solid var(--orange); border-radius: var(--rayon);
+  padding: 14px; display: flex; flex-direction: column; gap: 8px; align-items: center; text-align: center;
+}
+.bandeau-sondage p { margin: 0; font-weight: 600; }
+.bandeau-sondage .btn { text-decoration: none; text-align: center; padding: 14px; font-size: 18px; }
+.bandeau-sondage .lien { color: #6b4a00; }
+
 /* Guide pas à pas */
 .guide { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; text-align: center; }
 .guide-emoji { font-size: 72px; line-height: 1; }

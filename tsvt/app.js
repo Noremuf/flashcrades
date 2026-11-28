@@ -331,6 +331,26 @@ function afficherTexte(titre, html) {
   $("texte-titre").textContent = titre;
   $("texte-contenu").innerHTML = html;
 }
+// ─────────── Sondage (affiché seulement quand le professeur le décide) ───────────
+// Le fichier ../sondage.json est commun à tous les niveaux et se modifie directement sur GitHub :
+// « lien » vide = rien n'est affiché. L'appli le relit à chaque ouverture.
+async function verifierSondage() {
+  let s;
+  try {
+    const rep = await fetch("../sondage.json", { cache: "no-cache" });
+    if (!rep.ok) return;
+    s = await rep.json();
+  } catch (e) { return; }
+  const lien = String(s.lien || "").trim();
+  const niveaux = Array.isArray(s.niveaux) ? s.niveaux.map(String) : [];
+  const pourMoi = !niveaux.length || niveaux.includes(DONNEES.cle) || niveaux.includes(DONNEES.niveau);
+  if (!/^https:\/\//.test(lien) || !pourMoi || lire("sondageFait", "") === lien) return;
+  $("sondage-texte").textContent = s.texte || "Ton professeur te pose quelques questions.";
+  $("sondage-lien").href = lien;
+  $("sondage-fait").onclick = () => { ecrire("sondageFait", lien); $("bandeau-sondage").hidden = true; };
+  $("bandeau-sondage").hidden = false;
+}
+
 // ─────────── Installation sur l'écran d'accueil ───────────
 let invitationAndroid = null;   // fournie par Chrome sur Android : permet un vrai bouton « Installer »
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); invitationAndroid = e; });
@@ -436,6 +456,7 @@ const CONFIDENTIALITE = `
 <p>Cette appli ne collecte <b>aucune donnée personnelle</b> : pas de compte, pas de nom, pas de publicité, pas de statistiques, pas de cookies.</p>
 <p>Ta progression est enregistrée <b>uniquement dans ce téléphone</b>. Personne d'autre ne la voit, pas même ton professeur.</p>
 <p>Si tu effaces les données du navigateur, désinstalles l'appli ou changes de téléphone, ta progression est perdue.</p>
+<p>Si ton professeur propose un sondage, il s'ouvre sur un autre site. C'est toi qui choisis d'y répondre.</p>
 <p>L'appli est hébergée par GitHub (GitHub Pages). Comme tout hébergeur de site, GitHub reçoit l'adresse IP des appareils qui téléchargent l'appli.</p>`;
 
 // ─────────── Navigation ───────────
@@ -497,6 +518,8 @@ async function demarrer() {
   jour = lire("jour", {});
   afficherAccueil();
   if (!lire("guideVu", false)) ouvrirGuide();   // premier lancement : le guide pas à pas
+  verifierSondage();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) verifierSondage(); });
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
