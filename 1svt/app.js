@@ -15,7 +15,8 @@ let CARTES = [];      // [{id, t, c, n, q, r}]
 let CLE = "";         // préfixe des clés localStorage (une appli par niveau)
 let prog = {};        // {id: {b: boîte, d: jour où la revoir}}
 let sel = {};         // {themes: {nom: {on, de, a, exclus: [chapitres]}}, nouvellesParJour}
-let jour = {};        // {j: n° du jour, nouv: nouvelles cartes vues aujourd'hui}
+let jour = {};        // {j: n° du jour, nouv: nouvelles cartes vues aujourd'hui, avance: [ids révisés en avance]}
+let jourAffiche = 0;  // jour montré par l'accueil : l'appli reste souvent ouverte jusqu'au lendemain
 let seance = null;    // {file: [ids], faites, total, echecs: Set, ok, moyen, ko}
 
 const $ = (id) => document.getElementById(id);
@@ -62,13 +63,19 @@ function estChoisie(c) {
   if (c.c && r.exclus.includes(c.c)) return false;
   if (r.de != null || r.a != null) {
     if (c.n == null) return false;
-    if (r.de != null && c.n < r.de) return false;
-    if (r.a != null && c.n > r.a) return false;
+    const inverses = r.de != null && r.a != null && r.de > r.a;   // « de 20 à 5 » veut dire « de 5 à 20 »
+    const de = inverses ? r.a : r.de, a = inverses ? r.de : r.a;
+    if (de != null && c.n < de) return false;
+    if (a != null && c.n > a) return false;
   }
   return true;
 }
+const unThemeCoche = () => Object.values(sel.themes).some((r) => r.on);
 const cartesChoisies = () => CARTES.filter(estChoisie);
-const nomTheme = (t) => t || "Sans thème";
+// Titre complet donné par l'export (« Thème 2 : Corps humain et santé ») ; le nom court sert sur les cartes
+const nomTheme = (t) => (DONNEES.titres || {})[t] || t || "Sans thème";
+const nomCourt = (t) => nomTheme(t).split(" : ")[0];
+const pluriel = (n, mot) => n + " " + (n > 1 ? mot.replace(/(\S+)/g, "$1s") : mot);   // « 1 carte choisie », « 20 cartes choisies »
 
 // ─────────── Accueil ───────────
 function majJour() {
@@ -92,6 +99,7 @@ function compter() {
 function afficherAccueil() {
   montrer("ecran-accueil");
   const n = compter();
+  jourAffiche = aujourdhui();
   $("nb-arevoir").textContent = n.arevoir;
   $("nb-nouvelles").textContent = n.nouvelles;
   $("nb-sues").textContent = n.sues;
@@ -100,19 +108,23 @@ function afficherAccueil() {
   const btn = $("btn-commencer");
   const msg = $("msg-accueil");
   const encore = $("btn-encore");
+  // Un seul gros bouton vert à la fois : celui qui sert maintenant
+  const aFaire = n.arevoir + n.nouvelles > 0;
+  btn.hidden = !aFaire;
   encore.hidden = true;
+  $("bilan").hidden = !n.choisies.length;
+  principal($("btn-choisir"), !n.choisies.length);
   if (!n.choisies.length) {
-    btn.disabled = true;
-    msg.textContent = "Commence par choisir tes cartes 👇";
-  } else if (n.arevoir + n.nouvelles === 0) {
-    btn.disabled = true;
+    msg.textContent = unThemeCoche() ? "Aucune carte ne correspond. Choisis d'autres numéros ou un autre chapitre 👇"
+      : "Commence par choisir tes cartes 👇";
+  } else if (!aFaire) {
     const prochaines = n.choisies.filter((c) => prog[c.id]).map((c) => prog[c.id].d);
     msg.textContent = "Bravo, c'est fini pour aujourd'hui !" +
       (prochaines.length ? " Prochaines cartes à revoir : " + dateLisible(Math.min(...prochaines)) + "." : "");
     // Celui qui veut en faire plus n'est jamais bloqué
     if (n.nouvellesDispo > 0) {
       const plus = Math.min(PAQUET_EN_PLUS, n.nouvellesDispo);
-      encore.textContent = "➕ Apprendre " + plus + " cartes de plus";
+      encore.textContent = "➕ Apprendre " + pluriel(plus, "carte") + " de plus";
       encore.onclick = () => { jour.bonus = (jour.bonus || 0) + plus; sauver(); commencer(); };
       encore.hidden = false;
     } else if (prochaines.length) {
@@ -121,14 +133,17 @@ function afficherAccueil() {
       encore.hidden = false;
     }
   } else {
-    btn.disabled = false;
     msg.textContent = "";
   }
 
-  const themesOn = Object.entries(sel.themes).filter(([, r]) => r.on).length;
+  const themesOn = new Set(n.choisies.map((c) => c.t)).size;
   $("resume-selection").textContent = n.choisies.length
-    ? n.choisies.length + " carte(s) choisie(s) dans " + themesOn + " thème(s)"
+    ? pluriel(n.choisies.length, "carte choisie") + " dans " + pluriel(themesOn, "thème")
     : "";
+}
+function principal(btn, oui) {
+  btn.classList.toggle("btn-principal", oui);
+  btn.classList.toggle("btn-secondaire", !oui);
 }
 
 // ─────────── Choix des cartes ───────────
@@ -167,7 +182,7 @@ function afficherChoix() {
     lab.append(coche, document.createTextNode(nomTheme(th.nom)));
     const nb = document.createElement("span");
     nb.className = "theme-nb";
-    nb.textContent = th.cartes.length + " cartes";
+    nb.textContent = pluriel(th.cartes.length, "carte");
     tete.append(lab, nb);
     bloc.appendChild(tete);
 
@@ -183,7 +198,7 @@ function afficherChoix() {
       inter.append("N° de", de, "à", a);
       const aide = document.createElement("span");
       aide.className = "discret";
-      aide.textContent = "(vide = toutes, de " + min + " à " + max + ")";
+      aide.textContent = "Laisse vide pour toutes les cartes (" + min + " à " + max + ").";
       inter.appendChild(aide);
       de.oninput = () => { r.de = lireNumero(de); majTotal(); };
       a.oninput = () => { r.a = lireNumero(a); majTotal(); };
@@ -203,7 +218,7 @@ function afficherChoix() {
           if (!cc.checked) r.exclus.push(chap);
           majTotal();
         };
-        l.append(cc, document.createTextNode(chap));
+        l.append(cc, document.createTextNode(chap[0].toUpperCase() + chap.slice(1)));
         ligne.appendChild(l);
         details.appendChild(ligne);
       }
@@ -228,7 +243,9 @@ function lireNumero(champ) {
 }
 function majTotal() {
   const n = cartesChoisies().length;
-  $("total-choix").textContent = n + " carte(s) choisie(s)";
+  const vide = !n && unThemeCoche();
+  $("total-choix").textContent = vide ? "Aucune carte ne correspond : change les numéros ou coche un chapitre." : pluriel(n, "carte choisie");
+  $("total-choix").classList.toggle("alerte", vide);
 }
 
 // ─────────── Séance ───────────
@@ -243,9 +260,11 @@ function commencer(enAvance) {
   const n = compter();
   const j = aujourdhui();
   // Cartes à revoir : les plus en retard et les moins sues d'abord, puis mélangées par petits paquets.
-  // « Réviser en avance » : les cartes déjà vues dont la date de révision est la plus proche.
+  // « Réviser en avance » : les cartes déjà vues dont la date de révision est la plus proche,
+  // en gardant pour la fin celles déjà révisées en avance aujourd'hui.
+  const passage = (c) => (enAvance === true && jour.avance ? jour.avance.indexOf(c.id) : -1);
   const arevoir = n.choisies.filter((c) => prog[c.id] && (enAvance === true || prog[c.id].d <= j))
-    .sort((x, y) => (prog[x.id].d - prog[y.id].d) || (prog[x.id].b - prog[y.id].b))
+    .sort((x, y) => (passage(x) - passage(y)) || (prog[x.id].d - prog[y.id].d) || (prog[x.id].b - prog[y.id].b))
     .slice(0, CARTES_PAR_SEANCE);
   melanger(arevoir);
   // Nouvelles cartes : dans l'ordre des thèmes et des numéros
@@ -270,9 +289,10 @@ function afficherCarte() {
   carte.classList.remove("retournee");
   $("zone-boutons").classList.add("cache");
   carte.classList.remove("anim");
-  $("carte-theme").textContent = nomTheme(c.t) + (c.n != null ? " · n° " + c.n : "");
+  $("carte-theme").textContent = nomCourt(c.t) + (c.n != null ? " · n° " + c.n : "");
   $("carte-question").textContent = c.q;
   $("carte-reponse").textContent = c.r;
+  if ($("carte-rappel")) $("carte-rappel").textContent = c.q;
   $("carte-question").classList.toggle("long", c.q.length > 140);
   $("carte-reponse").classList.toggle("long", c.r.length > 180);
   for (const f of carte.querySelectorAll(".face")) f.scrollTop = 0;
@@ -304,6 +324,10 @@ function noter(note) {
     seance.echecs.add(id);
     prog[id] = { b: 1, d: j };
     seance.file.splice(Math.min(3, seance.file.length), 0, id);
+  } else if (note === 2 && p && p.d > j) {   // réussie avant la date prévue : elle garde sa boîte et sa date
+    seance.faites += 1;                      // (sinon, trois tours de suite suffiraient pour « bien sue »)
+    seance.ok += 1;
+    jour.avance = (jour.avance || []).filter((x) => x !== id).concat(id);
   } else {
     seance.faites += 1;
     let b;
@@ -325,8 +349,57 @@ function finir() {
     window.goatcounter.count({ path: "seance-terminee-" + DONNEES.cle, title: "Séance terminée " + DONNEES.niveau, event: true });
   }
   montrer("ecran-fin");
-  $("fin-detail").textContent = s.faites + " carte(s) révisée(s). " +
+  $("fin-detail").textContent = pluriel(s.faites, "carte révisée") + ". " +
     (s.ko ? "Les cartes ratées reviendront demain." : "Aucune carte ratée, bravo !");
+}
+
+// ─────────── Sauvegarde dans un fichier (changement de téléphone) ───────────
+function afficherSauvegarde() { montrer("ecran-sauvegarde"); $("msg-sauvegarde").textContent = ""; }
+async function enregistrerProgression() {
+  const msg = $("msg-sauvegarde");
+  if (!Object.keys(prog).length) { msg.textContent = "Rien à enregistrer : fais d'abord une séance."; return; }
+  const date = new Date(aujourdhui() * 86400000).toISOString().slice(0, 10);
+  const nom = "mes-cartes-" + DONNEES.cle + "-" + date + ".json";
+  const f = new File([JSON.stringify({ appli: "revisions", version: 1, cle: DONNEES.cle, niveau: DONNEES.niveau, date, prog, sel })],
+    nom, { type: "application/json" });
+  // iPhone : depuis l'icône, un téléchargement ordinaire n'aboutit pas toujours ; on passe par le menu Partager
+  if (estIphone && navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); msg.textContent = "C'est fait. Garde bien ce fichier."; return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(f); a.download = nom;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  msg.textContent = "Fichier enregistré : " + nom + ". Garde-le bien.";
+}
+const objet = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
+const nombreOuRien = (x) => (Number.isFinite(x) ? x : null);
+async function reprendreProgression(champ) {
+  const f = champ.files[0], msg = $("msg-sauvegarde");
+  if (!f) return;
+  try {
+    const lu = JSON.parse(await f.text());
+    if (lu.appli !== "revisions") throw new Error();
+    if (lu.cle !== DONNEES.cle) { msg.textContent = "Cette sauvegarde est pour un autre niveau : " + lu.niveau + "."; return; }
+    // Carte connue des deux côtés : on garde la révision la plus récente
+    const vue = (p) => p.d - INTERVALLES[p.b];
+    let nb = 0;
+    for (const [id, p] of Object.entries(objet(lu.prog))) {
+      if (!p || !INTERVALLES[p.b] || !Number.isFinite(p.d)) continue;
+      nb += 1;
+      if (!prog[id] || vue(p) > vue(prog[id])) prog[id] = { b: p.b, d: p.d };
+    }
+    if (!unThemeCoche()) {      // rien de choisi ici : on reprend aussi le choix des cartes
+      for (const [nom, r] of Object.entries(objet(objet(lu.sel).themes))) {
+        sel.themes[nom] = { on: !!objet(r).on, de: nombreOuRien(objet(r).de), a: nombreOuRien(objet(r).a), exclus: Array.isArray(objet(r).exclus) ? r.exclus : [] };
+      }
+      if ([5, 10, 15, 20, 30].includes(objet(lu.sel).nouvellesParJour)) sel.nouvellesParJour = lu.sel.nouvellesParJour;
+    }
+    sauver();
+    msg.textContent = "C'est fait : " + pluriel(nb, "carte retrouvée") + ".";
+  } catch (e) { msg.textContent = "Ce fichier n'est pas une sauvegarde de cette appli."; }
+  finally { champ.value = ""; }
 }
 
 // ─────────── Textes ───────────
@@ -396,25 +469,33 @@ function etapeInstallation() {
 }
 
 const ETAPES_UTILISATION = [
-  { emoji: "📚", titre: "Choisis tes cartes",
-    texte: "<p>Touche <b>Choisir mes cartes</b>.</p><p>Coche les thèmes demandés par ton professeur.</p>" },
-  { emoji: "🤔", titre: "Lis la question",
-    texte: "<p>Cherche la réponse <b>dans ta tête</b>.</p><p>Tu peux aussi la dire à voix haute.</p>" },
-  { emoji: "👆", titre: "Retourne la carte",
-    texte: "<p>Touche la carte.</p><p>La réponse apparaît.</p>" },
-  { emoji: "✅", titre: "Tu avais trouvé ?",
-    texte: "<p>Sois honnête :</p><div class=\"exemple-note\">" +
+  { image: '<b class="faux-bouton">📚 Choisir mes cartes</b>', titre: "Choisis tes cartes",
+    texte: liste(["Touche ce bouton sur l'accueil.", "Coche le thème demandé par ton professeur.", "Touche <b>✔ Valider</b>."]) },
+  { image: '<div class="mini-cartes"><span>Question</span>👉<span class="dos">Réponse</span></div>', titre: "Fais une carte",
+    texte: liste(["Lis la question.", "Cherche la réponse <b>dans ta tête</b> ou à voix haute.", "Touche la carte. La réponse apparaît."]) },
+  { emoji: "🤔", titre: "Tu avais trouvé ?",
+    texte: "<p>Sois honnête. Personne ne voit tes réponses.</p><div class=\"exemple-note\">" +
       "<div><span class=\"pastille rouge\">✗ Pas du tout</span>la carte revient tout de suite.</div>" +
       "<div><span class=\"pastille orange\">~ Pas trop</span>elle revient bientôt.</div>" +
       "<div><span class=\"pastille vert\">✓ Facilement</span>elle revient dans longtemps.</div></div>" },
   { emoji: "📅", titre: "Un peu chaque jour",
-    texte: "<p>Fais une séance <b>chaque jour</b>. 5 minutes suffisent.</p>" +
-      "<p>Tu veux en faire plus ? Touche <b>➕ Apprendre des cartes de plus</b>.</p>" },
+    texte: "<p>Reviens <b>demain</b>. 5 minutes suffisent.</p><p>L'appli te redonne les cartes au bon moment.</p>" },
+];
+// Seulement dans « Comment ça marche ? », pour garder un premier lancement court
+const ETAPES_EN_PLUS = [
+  { emoji: "🔢", titre: "Les nombres de l'accueil",
+    texte: '<div class="exemple-note"><div><span class="pastille neutre">à revoir</span>cartes à refaire aujourd\'hui.</div>' +
+      '<div><span class="pastille neutre">nouvelles</span>cartes jamais vues.</div>' +
+      '<div><span class="pastille neutre">bien sues</span>cartes réussies plusieurs fois.</div></div>' },
+  { emoji: "➕", titre: "Tu veux en faire plus ?",
+    texte: "<p>À la fin de la séance, retourne à l'accueil.</p><p>Touche <b>➕ Apprendre des cartes de plus</b>.</p>" },
+  { emoji: "💾", titre: "Tu changes de téléphone ?",
+    texte: "<p>Touche <b>Ma sauvegarde</b>, en bas de l'accueil.</p>" },
 ];
 
 let guide = null;   // {etapes, i}
-function ouvrirGuide() {
-  const etapes = (estInstallee() ? [] : [etapeInstallation()]).concat(ETAPES_UTILISATION);
+function ouvrirGuide(premierLancement) {
+  const etapes = (estInstallee() ? [] : [etapeInstallation()]).concat(ETAPES_UTILISATION, premierLancement === true ? [] : ETAPES_EN_PLUS);
   guide = { etapes, i: 0 };
   montrer("ecran-guide");
   afficherEtape();
@@ -427,7 +508,8 @@ function ouvrirInstallation() {
 function afficherEtape() {
   const e = guide.etapes[guide.i];
   const derniere = guide.i === guide.etapes.length - 1;
-  $("guide-emoji").textContent = e.emoji;
+  $("guide-emoji").classList.toggle("image", !!e.image);
+  if (e.image) $("guide-emoji").innerHTML = e.image; else $("guide-emoji").textContent = e.emoji;
   $("guide-titre").textContent = e.titre;
   $("guide-texte").innerHTML = e.texte;
   $("guide-etape").textContent = guide.etapes.length > 1 ? "Étape " + (guide.i + 1) + " sur " + guide.etapes.length : "";
@@ -460,7 +542,7 @@ const CONFIDENTIALITE = `
 <p>Cette appli ne collecte <b>aucune donnée personnelle</b> : pas de compte, pas de nom, pas de publicité, pas de cookies.</p>
 <p>Un <b>compteur de visites anonyme</b> (GoatCounter) compte seulement combien de fois l'appli est ouverte et combien de séances sont terminées, par niveau. Il n'enregistre ni ton nom, ni ton adresse IP, ni ce que tu réponds.</p>
 <p>Ta progression est enregistrée <b>uniquement dans ce téléphone</b>. Personne d'autre ne la voit, pas même ton professeur.</p>
-<p>Si tu effaces les données du navigateur, désinstalles l'appli ou changes de téléphone, ta progression est perdue.</p>
+<p>Si tu effaces les données du navigateur, désinstalles l'appli ou changes de téléphone, ta progression est perdue. Pour la garder, touche <b>Ma sauvegarde</b> sur l'accueil.</p>
 <p>Si ton professeur propose un sondage, il s'ouvre sur un autre site. C'est toi qui choisis d'y répondre.</p>
 <p>L'appli est hébergée par GitHub (GitHub Pages). Comme tout hébergeur de site, GitHub reçoit l'adresse IP des appareils qui téléchargent l'appli.</p>`;
 
@@ -488,10 +570,17 @@ function brancher() {
   $("guide-suivant").onclick = guideSuivant;
   $("guide-passer").onclick = fermerGuide;
   $("btn-confidentialite").onclick = () => afficherTexte("Confidentialité", CONFIDENTIALITE);
+  if ($("btn-sauvegarde")) {
+    $("btn-sauvegarde").onclick = afficherSauvegarde;
+    $("btn-enregistrer").onclick = enregistrerProgression;
+    $("btn-reprendre").onclick = () => $("fichier-sauvegarde").click();
+    $("fichier-sauvegarde").onchange = (e) => reprendreProgression(e.target);
+  }
   $("carte").onclick = retourner;
   for (const b of document.querySelectorAll(".btn-note")) b.onclick = () => noter(Number(b.dataset.note));
   document.addEventListener("keydown", (e) => {
     if (!seance) return;
+    if ((e.key === " " || e.key === "Enter") && e.target.closest && e.target.closest("button")) return;   // le bouton choisi au clavier
     if (e.key === " " || e.key === "Enter") { e.preventDefault(); retourner(); }
     else if (e.key === "1") noter(0);
     else if (e.key === "2") noter(1);
@@ -507,7 +596,7 @@ async function demarrer() {
     DONNEES = await rep.json();
   } catch (e) {
     $("msg-accueil").textContent = "Impossible de charger les cartes. Vérifie ta connexion internet.";
-    $("btn-commencer").disabled = true;
+    for (const id of ["btn-commencer", "btn-choisir", "bilan"]) $(id).hidden = true;
     return;
   }
   CARTES = DONNEES.cartes || [];
@@ -522,9 +611,13 @@ async function demarrer() {
   if (!sel.nouvellesParJour) sel.nouvellesParJour = 10;
   jour = lire("jour", {});
   afficherAccueil();
-  if (!lire("guideVu", false)) ouvrirGuide();   // premier lancement : le guide pas à pas
+  if (!lire("guideVu", false)) ouvrirGuide(true);   // premier lancement : le guide pas à pas
   verifierSondage();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) verifierSondage(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (!$("ecran-accueil").hidden && jourAffiche !== aujourdhui()) afficherAccueil();   // rouverte un autre jour
+    verifierSondage();
+  });
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

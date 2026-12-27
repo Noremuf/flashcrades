@@ -3,12 +3,15 @@
   --surface: #ffffff;
   --texte: #1d2422;
   --discret: #66716d;
+  --rappel: #4a5551;       /* question rappelée sur la face réponse */
   --accent: #1f6f5c;
   --accent-clair: #e0efe9;
   --bord: #ddd8cc;
   --rouge: #c8463b;
-  --orange: #e08a1e;
-  --vert: #2e8b57;
+  --orange: #f0a035;
+  --vert: #277a4b;
+  --sur-accent: #ffffff;   /* texte posé sur la couleur principale */
+  --sur-orange: #2b1700;
   --rayon: 18px;
 }
 @media (prefers-color-scheme: dark) {
@@ -17,7 +20,9 @@
     --surface: #222826;
     --texte: #eef1ef;
     --discret: #a3aca8;
+    --rappel: #c3ccc8;
     --accent: #4fb596;
+    --sur-accent: #06231a;
     --accent-clair: #1f3a32;
     --bord: #38403d;
   }
@@ -47,6 +52,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .entete { text-align: center; margin-top: 12px; }
 .entete h1 { margin: 0; font-size: 30px; color: var(--accent); }
 .discret { color: var(--discret); font-size: 15px; margin: 0; }
+#total-choix.alerte { color: var(--texte); font-weight: 600; text-align: center; }
 .centre { text-align: center; }
 .consigne { margin: 0; font-size: 17px; }
 .message { text-align: center; margin: 0; min-height: 1em; }
@@ -62,8 +68,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn {
   border: none; border-radius: var(--rayon); padding: 18px; font-size: 20px; font-weight: 600; width: 100%;
 }
-.btn-principal { background: var(--accent); color: #fff; }
-.btn-principal:disabled { opacity: .45; }
+.btn-principal { background: var(--accent); color: var(--sur-accent); }
 .btn-secondaire { background: var(--surface); border: 2px solid var(--accent); color: var(--accent); }
 .pied { margin-top: auto; text-align: center; color: var(--discret); font-size: 15px; }
 .lien { background: none; border: none; color: var(--discret); text-decoration: underline; padding: 6px; font-size: 15px; }
@@ -71,7 +76,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .barre { display: flex; align-items: center; gap: 12px; }
 .barre h2 { margin: 0; font-size: 22px; }
 .btn-retour {
-  background: var(--surface); border: 1px solid var(--bord); border-radius: 12px; padding: 8px 14px; font-size: 17px;
+  color: var(--texte); background: var(--surface); border: 1px solid var(--bord); border-radius: 12px; padding: 8px 14px; font-size: 17px;
 }
 
 /* Choix des cartes */
@@ -120,6 +125,8 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
 .carte-theme { font-size: 14px; color: var(--discret); text-transform: uppercase; letter-spacing: .04em; }
 .carte-texte { font-size: 22px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
 .verso .carte-texte { font-weight: 500; }
+/* Question rappelée au-dessus de la réponse : l'élève l'a sous les yeux pour dire s'il avait trouvé */
+.carte-rappel { font-size: 16px; color: var(--rappel); padding-bottom: 12px; border-bottom: 1px solid var(--bord); overflow-wrap: anywhere; }
 .indice { color: var(--discret); font-size: 15px; text-align: center; }
 
 .zone-boutons.cache { visibility: hidden; }
@@ -129,7 +136,7 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
   border: none; border-radius: var(--rayon); padding: 14px 4px; color: #fff; font-size: 16px; font-weight: 600; line-height: 1.5;
 }
 .btn-note.rouge { background: var(--rouge); }
-.btn-note.orange { background: var(--orange); }
+.btn-note.orange { background: var(--orange); color: var(--sur-orange); }
 .btn-note.vert { background: var(--vert); }
 
 .bandeau-installer {
@@ -149,6 +156,14 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
 .guide { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; text-align: center; }
 .guide-emoji { font-size: 72px; line-height: 1; }
 .guide h2 { margin: 0; font-size: 26px; color: var(--accent); }
+/* Dessin du vrai bouton ou de la vraie carte, à la place de l'emoji */
+.guide-emoji.image { font-size: 18px; line-height: 1.3; }
+.faux-bouton { display: inline-block; background: var(--accent); color: var(--sur-accent); border-radius: var(--rayon); padding: 14px 22px; font-weight: 600; }
+.mini-cartes { display: flex; justify-content: center; align-items: center; gap: 12px; color: var(--discret); }
+.mini-cartes span { width: 112px; height: 84px; border: 2px solid var(--bord); border-radius: 14px; background: var(--surface); color: var(--texte);
+  display: flex; align-items: center; justify-content: center; font-weight: 600; }
+.mini-cartes span.dos { border-color: var(--accent); background: var(--accent-clair); }
+.guide-texte .pastille.neutre { background: var(--accent); color: var(--sur-accent); }
 .guide-texte { font-size: 19px; display: flex; flex-direction: column; gap: 12px; }
 .guide-texte p { margin: 0; }
 .guide-texte .etapes { text-align: left; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -157,7 +172,7 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
   display: flex; gap: 12px; align-items: center;
 }
 .guide-texte .num {
-  flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff;
+  flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--sur-accent);
   display: flex; align-items: center; justify-content: center; font-weight: 700;
 }
 .guide-texte .attention { font-size: 16px; background: #fff4dc; color: #6b4a00; border-radius: 14px; padding: 10px 12px; }
@@ -166,7 +181,7 @@ input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--accent); f
 .guide-texte .pastille {
   flex: none; width: 108px; border-radius: 12px; padding: 8px 4px; color: #fff; font-weight: 600; font-size: 15px; text-align: center;
 }
-.pastille.rouge { background: var(--rouge); } .pastille.orange { background: var(--orange); } .pastille.vert { background: var(--vert); }
+.pastille.rouge { background: var(--rouge); } .guide-texte .pastille.orange { background: var(--orange); color: var(--sur-orange); } .pastille.vert { background: var(--vert); }
 .icone-partage { width: 22px; height: 22px; vertical-align: -4px; color: #2f7cf6; }
 .guide-points { display: flex; justify-content: center; gap: 8px; }
 .guide-points span { width: 10px; height: 10px; border-radius: 50%; background: var(--bord); }
